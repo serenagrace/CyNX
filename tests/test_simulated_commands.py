@@ -123,8 +123,8 @@ def test_simulated_switch_and_queue_macro_only_queue_mocked_daemon():
     "name,arguments,operation,fields",
     [
         ("pause", (), "pause", {}),
-        ("unpause", (), "unpause", {}),
-        ("loop", (True,), "set_loop", {"loop": True}),
+        ("unpause", (), "unpause", {"timeout": 150}),
+        ("loop", (True,), "set_loop", {"loop": True, "timeout": 150}),
         ("stop", (), "stop", {"timeout": 15}),
     ],
 )

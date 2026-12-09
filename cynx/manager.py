@@ -12,11 +12,38 @@ class ControllerPolicy:
     def __init__(self, manager, name):
         self.manager = manager
         self.name = name
+        self._cv_resume_task = None
 
     def initialize(self):
         self.manager.uns.controller_backend = "none"
 
+    async def monitor(self):
+        state = getattr(self.manager, "uns", None)
+        if state is None or not getattr(state, "cv_resume_requested", False):
+            return
+        state.cv_resume_requested = False
+        if self._cv_resume_task is not None and not self._cv_resume_task.done():
+            return
+        policy = self.manager.manager_policies.get("CVDaemon")
+        if policy is None:
+            state.cv_resource_state = "failed"
+            return
+
+        async def resume():
+            try:
+                await policy.resume()
+            except Exception:
+                logger.exception(
+                    "Could not resume computer vision for controller looping."
+                )
+                state.cv_resource_state = "failed"
+
+        self._cv_resume_task = asyncio.create_task(resume())
+
     async def before_stop(self):
+        if self._cv_resume_task is not None and not self._cv_resume_task.done():
+            self._cv_resume_task.cancel()
+            await asyncio.gather(self._cv_resume_task, return_exceptions=True)
         daemon = self.manager.running_daemons.get(self.name)
         if daemon is None:
             return

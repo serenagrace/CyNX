@@ -1,10 +1,12 @@
 import asyncio
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 from cynthia.daemons.dman import DMan
 
 from cynx.manager import ControllerPolicy
+from cynx.nxbt import NXBTDaemon
 
 
 def manager():
@@ -79,6 +81,78 @@ def test_shutdown_keeps_transport_alive_until_controller_disconnect_finishes():
 
     assert events == ["stop", "disconnect", "release", "manager"]
     assert not dman.running_daemons
+
+
+def test_hunt_waits_for_cv_resume_without_blocking_ordinary_input():
+    async def run():
+        lock = threading.Lock()
+        lock.acquire()
+        shared = SimpleNamespace(
+            cv_resource_gate=lock,
+            cv_resource_managed=True,
+            cv_resource_state="running",
+            cv_resume_requested=False,
+        )
+        daemon = NXBTDaemon.__new__(NXBTDaemon)
+        daemon.uns = shared
+        daemon.ns = SimpleNamespace(encounter_state={})
+        daemon._encounter_ids = []
+        state = SimpleNamespace(loop=False, pause=True)
+        daemon._ready_control = AsyncMock(return_value=state)
+        daemon.context = SimpleNamespace(
+            request=AsyncMock(return_value={"ready": True})
+        )
+        await asyncio.wait_for(daemon.unpause(), 0.1)
+        assert not state.pause
+
+        pending = asyncio.create_task(daemon.set_loop(loop=True))
+        await asyncio.sleep(0.1)
+        assert not state.loop
+        shared.cv_resource_state = "paused"
+        lock.release()
+        async with asyncio.timeout(2):
+            while not shared.cv_resume_requested:
+                await asyncio.sleep(0.01)
+        assert not state.loop
+
+        async def resume():
+            assert lock.acquire(False)
+            shared.cv_resource_state = "running"
+            lock.release()
+
+        manager = SimpleNamespace(
+            uns=shared,
+            manager_policies={"CVDaemon": SimpleNamespace(resume=resume)},
+        )
+        await ControllerPolicy(manager, "NXBTDaemon").monitor()
+        await asyncio.wait_for(pending, 2)
+        assert state.loop and state.pause
+        daemon.context.request.assert_awaited_once_with(
+            "CVDaemon", "hunt_ready", timeout=2
+        )
+
+    asyncio.run(run())
+
+
+def test_failed_cv_resume_never_starts_loop():
+    async def run():
+        daemon = NXBTDaemon.__new__(NXBTDaemon)
+        daemon.uns = SimpleNamespace(
+            cv_resource_gate=threading.Lock(),
+            cv_resource_managed=True,
+            cv_resource_state="failed",
+        )
+        state = SimpleNamespace(loop=False, pause=True)
+        daemon._ready_control = AsyncMock(return_value=state)
+        try:
+            await daemon.set_loop(loop=True)
+        except Exception:
+            pass
+        else:
+            raise AssertionError("Loop started without CV")
+        assert not state.loop and state.pause
+
+    asyncio.run(run())
 
 
 def test_non_allowlisted_controller_failure_stops_cynx_and_never_restarts(caplog):

@@ -622,6 +622,7 @@ class NXBTDaemon(Daemon):
             "connected": bool(control and control.connected),
             "paused": bool(control is None or control.pause),
             "playing": bool(control and control.playing),
+            "looping": bool(control and control.loop),
             "backend": control.backend if control is not None else "none",
         }
 
@@ -750,10 +751,23 @@ class NXBTDaemon(Daemon):
 
     async def unpause(self):
         state = await self._ready_control()
-        state.pause = False
-        self._encounter_active = False
-        self.ns.encounter_state = {"active": False, "ids": list(self._encounter_ids)}
-        self.uns.nxbt_daemon_stop = False
+
+        def resume(control):
+            control.pause = False
+            self._encounter_active = False
+            self.ns.encounter_state = {
+                "active": False,
+                "ids": list(self._encounter_ids),
+            }
+            self.uns.nxbt_daemon_stop = False
+
+        async def apply():
+            resume(await self._ready_control())
+
+        if state.loop:
+            await self._with_cv_for_hunt(apply)
+        else:
+            resume(state)
 
     async def pause(self):
         state = await self._ready_control()
@@ -761,9 +775,46 @@ class NXBTDaemon(Daemon):
 
     async def set_loop(self, *, loop=True):
         state = await self._ready_control()
-        state.loop = loop
-        if loop:
+        if not loop:
+            state.loop = False
+            return
+
+        async def apply():
+            state = await self._ready_control()
+            state.loop = True
             state.pause = True
+
+        await self._with_cv_for_hunt(apply)
+
+    async def _with_cv_for_hunt(self, action):
+        if not getattr(self.uns, "cv_resource_managed", False):
+            await action()
+            return
+        lock = self.uns.cv_resource_gate
+        async with asyncio.timeout(140):
+            while True:
+                if not lock.acquire(False):
+                    await asyncio.sleep(0.05)
+                    continue
+                try:
+                    resource_state = self.uns.cv_resource_state
+                    if resource_state == "failed":
+                        raise DaemonUnavailable("Computer vision could not be resumed.")
+                    if resource_state == "running":
+                        try:
+                            ready = await self.context.request(
+                                "CVDaemon", "hunt_ready", timeout=2
+                            )
+                        except Exception:
+                            ready = {}
+                        if ready.get("ready") is True:
+                            await action()
+                            return
+                        self.uns.cv_resource_state = "unknown"
+                    self.uns.cv_resume_requested = True
+                finally:
+                    lock.release()
+                await asyncio.sleep(0.1)
 
     async def connect(self, backend=None):
         """Request a controller connection and wait for its result."""

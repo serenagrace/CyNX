@@ -220,7 +220,7 @@ async def switch(interaction: discord.Interaction, action: app_commands.Choice[s
         return
     macro = Macro(Input([getattr(nxbt.Buttons, action.value, None)]))
     await interaction.client.dman.request("NXBTDaemon", "queue", macro=str(macro))
-    await interaction.client.dman.request("NXBTDaemon", "unpause")
+    await interaction.client.dman.request("NXBTDaemon", "unpause", timeout=150)
     await interaction.followup.send("Input received.")
 
 
@@ -247,7 +247,7 @@ async def use_channel_as_input(interaction: discord.Interaction):
             persist=False,
         )
     )
-    await interaction.client.dman.request("NXBTDaemon", "unpause")
+    await interaction.client.dman.request("NXBTDaemon", "unpause", timeout=150)
 
     await interaction.followup.send(
         "Now using this channel as input. Send button commands here."
@@ -358,7 +358,7 @@ async def pause(interaction: discord.Interaction):
 async def unpause(interaction: discord.Interaction):
     """Resume Nintendo Switch macro playback."""
     await interaction.response.defer(thinking=False, ephemeral=True)
-    await interaction.client.dman.request("NXBTDaemon", "unpause")
+    await interaction.client.dman.request("NXBTDaemon", "unpause", timeout=150)
     await interaction.followup.send("Macro Playback resumed.")
 
 
@@ -369,7 +369,9 @@ async def unpause(interaction: discord.Interaction):
 async def loop(interaction: discord.Interaction, value: bool):
     """Enable or disable repeating queued macro playback."""
     await interaction.response.defer(thinking=False, ephemeral=True)
-    await interaction.client.dman.request("NXBTDaemon", "set_loop", loop=value)
+    await interaction.client.dman.request(
+        "NXBTDaemon", "set_loop", loop=value, timeout=150
+    )
     await interaction.followup.send("Loop Behavior updated.")
 
 
