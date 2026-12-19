@@ -2,7 +2,9 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from cynthia.utils.drive import Drive
 from cynthia.utils.onmessage import OnMessage
+from host_support import cynthia_host, cynthia_ipc
 
 from cynx.applications import channel_input
 
@@ -27,7 +29,7 @@ def test_named_macro_queue_preserves_or_persists_definition(
 
     async def request(peer, operation, **fields):
         if operation == "define_macro":
-            persisted[fields["name"]] = fields["macro"]
+            persisted[fields["macro_name"]] = fields["macro"]
             (tmp_path / "macros.json").write_text(json.dumps(persisted))
 
     interaction = SimpleNamespace(
@@ -52,6 +54,55 @@ def test_named_macro_queue_preserves_or_persists_definition(
     assert operations == (["define_macro", "queue"] if forced else ["queue"])
     if forced:
         assert json.loads((tmp_path / "macros.json").read_text()) == {"custom": "B"}
+
+
+@pytest.mark.parametrize("source", ["context", "channel"])
+def test_named_macro_definition_through_real_host_ipc(
+    monkeypatch, tmp_path, cynthia_host, cynthia_ipc, source
+):
+    import json
+    from unittest.mock import AsyncMock
+
+    from cynx.applications import define_macro
+    from cynx.macros import Macro
+    from cynx.nxbt import NXBTDaemon
+
+    monkeypatch.setattr(Macro, "_macro_tree", {})
+    daemon = NXBTDaemon.__new__(NXBTDaemon)
+    daemon._ready_control = AsyncMock()
+    daemon.context = SimpleNamespace(drive=Drive(tmp_path))
+    daemon.queue = AsyncMock(return_value=None)
+
+    async def run():
+        async with cynthia_host() as bot:
+            async with cynthia_ipc(
+                bot,
+                {
+                    "NXBTDaemon": {
+                        "define_macro": daemon.define_macro,
+                        "queue": daemon.queue,
+                    }
+                },
+                running={"NXBTDaemon": SimpleNamespace(connected=True)},
+            ):
+                message = SimpleNamespace(content="$custom\nB")
+                if source == "context":
+                    event = SimpleNamespace(
+                        client=bot,
+                        response=SimpleNamespace(defer=AsyncMock()),
+                        followup=SimpleNamespace(send=AsyncMock()),
+                    )
+                    await define_macro.callback(event, message)
+                    daemon.queue.assert_not_awaited()
+                else:
+                    await channel_input(bot, message)
+                    daemon.queue.assert_awaited_once()
+                assert Macro._macro_tree == {"custom": "B"}
+                assert json.loads((tmp_path / "macros.json").read_text()) == {
+                    "custom": "B"
+                }
+
+    asyncio.run(run())
 
 
 def test_define_macro_ipc_failure_does_not_leave_local_phantom(monkeypatch):

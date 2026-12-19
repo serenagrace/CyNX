@@ -1302,7 +1302,9 @@ def test_controller_processes_stop_before_release_and_discard_queued_work(
                 "NXBTDaemon", "encounter", event_id="one", active=True
             )
             assert result["active"] is False
-            await client.request("NXBTDaemon", "define_macro", name="custom", macro="B")
+            await client.request(
+                "NXBTDaemon", "define_macro", macro_name="custom", macro="B"
+            )
             assert '"custom": "B"' in (tmp_path / "macros.json").read_text()
             await client.request("NXBTDaemon", "queue", macro="A")
             await client.request("NXBTDaemon", "stop", timeout=15)

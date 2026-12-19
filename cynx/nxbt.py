@@ -708,11 +708,11 @@ class NXBTDaemon(Daemon):
             raise ValueError("Macro must be text.")
         self._queue.put((state.epoch, macro))
 
-    async def define_macro(self, name, macro):
+    async def define_macro(self, macro_name, macro):
         await self._ready_control()
-        if not isinstance(name, str) or not isinstance(macro, str):
+        if not isinstance(macro_name, str) or not isinstance(macro, str):
             raise ValueError("Macro name and definition must be text.")
-        key = name.lower()
+        key = macro_name.lower()
         previous = Macro._macro_tree.get(key)
         Macro._macro_tree[key] = macro
         try:

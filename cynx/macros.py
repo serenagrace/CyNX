@@ -483,7 +483,7 @@ async def submit_macro(dman, text, *, force=False):
     if macro.name and staged.get(macro.name.lower()) != tree.get(macro.name.lower()):
         definition = staged[macro.name.lower()]
         await dman.request(
-            "NXBTDaemon", "define_macro", name=macro.name, macro=definition
+            "NXBTDaemon", "define_macro", macro_name=macro.name, macro=definition
         )
         tree[macro.name.lower()] = definition
     return macro
