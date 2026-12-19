@@ -20,6 +20,25 @@ from cynx.transport import (
 )
 
 
+@pytest.mark.parametrize("block", [False, True])
+def test_empty_input_sends_explicit_timing_to_wired_daemon(block):
+    from cynx.macros import Input
+    from cynx.transport import CyNXController
+
+    async def run():
+        peer = SimpleNamespace(
+            request=AsyncMock(return_value={"ok": True, "result": {}})
+        )
+        controller = CyNXController(peer, SimpleNamespace())
+        step = Input([], block=block)
+        await controller.play_input(step)
+        fields = peer.request.await_args.kwargs
+        assert fields["step"] == "(0.15,0.15)" + ("" if block else " noblock")
+        assert fields["duration"] == step.down_duration + step.up_duration
+
+    asyncio.run(run())
+
+
 class FakePi:
     """A bounded two-port peer that records actual step executions."""
 

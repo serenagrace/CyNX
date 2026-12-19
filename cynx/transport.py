@@ -520,10 +520,15 @@ class CyNXController:
         return {0: {"state": "connected" if connected else "disconnected"}}
 
     async def play_input(self, input_step):
+        step = str(input_step)
+        if not step.strip():
+            step = f"({input_step.down_duration},{input_step.up_duration})"
+            if not input_step.block:
+                step += " noblock"
         return await request(
             self.peer,
             "step",
-            step=str(input_step),
+            step=step,
             duration=input_step.down_duration + input_step.up_duration,
             timeout=input_step.down_duration + input_step.up_duration + 45,
         )
