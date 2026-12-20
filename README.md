@@ -1,53 +1,34 @@
 # CyNX
 
-[![Cynthia](https://img.shields.io/github/v/release/serenagrace/cynthia?label=Cynthia)](https://github.com/serenagrace/cynthia)
-[![Tests](https://github.com/serenagrace/cynx/actions/workflows/tests.yml/badge.svg)](https://github.com/serenagrace/cynx/actions/workflows/tests.yml)
+Nintendo Switch control and macros for Cynthia. Bluetooth uses NXBT;
+wired control uses the separate Raspberry Pi [CyNX Wired](https://github.com/serenagrace/cynx-wired) service.
 
-CyNX is Cynthia's optional Nintendo Switch control plugin. It supports
-Bluetooth through NXBT and wired control through the separately installed
-[CyNX Wired](https://github.com/serenagrace/cynx-wired) service. CyCV is
-optional; fresh, confident scene results enable safe CV-assisted actions.
+## Getting started
 
-## Installation
+Use Cynthia 2.1+ and Python 3.11. Install NXBT build dependencies:
+`libdbus-1-dev libglib2.0-dev pkg-config` on Debian/Ubuntu, or
+`dbus glib2 pkgconf` on Arch. Bluetooth also needs BlueZ and
+`hciconfig`, `hcitool`, `sdptool` (Arch: `bluez-deprecated-tools`).
 
-Install the libraries needed to build NXBT's Python dependencies. For Bluetooth
-control, also install BlueZ and its compatibility utilities:
-
-```bash
-# Debian / Ubuntu
-sudo apt install bluez libdbus-1-dev libglib2.0-dev pkg-config
-
-# Arch Linux
-sudo pacman -S bluez bluez-utils bluez-deprecated-tools dbus glib2 pkgconf
-```
-
-Make sure Bluetooth is enabled and `hciconfig`, `hcitool`, and `sdptool` are
-available. Wired control instead requires the separate CyNX Wired service.
-Install Cynthia with Python 3.11 and add this entry to `plugins.toml`:
+Merge into `plugins.toml` and restart through Cynthia's non-root environment:
 
 ```toml
 plugins = ["serenagrace/cynx"]
 ```
 
-Shorthand requires Cynthia 2.0.3 or later. Merge entries into your existing
-`plugins` array. Older hosts require explicitly named `[[plugins]]`
-entries with full GitHub URLs.
+Keep existing `nxbt`/`cynx` configuration and permissions. For wired
+authentication, put `CYNX_PASSPHRASE` in each application's private `.env`.
 
-Install plugins as the non-root owner of Cynthia's virtual environment and
-restart Cynthia. Existing `nxbt` and `cynx` configuration and permissions
-remain in effect. Store `CYNX_PASSPHRASE` in the working-directory `.env`,
-never on the drive.
+## FAQ
 
-With CyAPI enabled, CyNX provides `/api/inputs` and `/pane/inputs` for
-macro-published controller inputs. Set `cynx.api_enabled` or
-`cynx.overlay_enabled` to false to disable either feature; both default to
-true. With CyCapture present, delayed inputs follow the web and OBS timing.
+**Which transport does `/connect` use?** It prefers a discovered Pi but retains
+an active Bluetooth connection. `/nxbt connect` and `/cynx connect` are explicit.
 
-## Development
+**Is CV required?** No, but CyCV enables scene-aware automation and safe
+CV-assisted actions. Verify the console's starting state before running macros.
 
-Install the Python 3.11 development dependencies, then run
-`env/bin/pre-commit install --install-hooks` to enable formatting checks on
-commits and pushes. Activate `env` before running `bin/black.sh` to format the
-project.
+**Can I show inputs?** CyAPI enables `/api/inputs` and `/pane/inputs`;
+`cynx.api_enabled` and `cynx.overlay_enabled` control them.
 
-Licensed under GPL-3.0-or-later; see [LICENSE](LICENSE).
+[Controller and macro guide](https://serenegrace.io/docs/cynthia/plugins/cynx/).
+Licensed under [GPL-3.0-or-later](LICENSE).
