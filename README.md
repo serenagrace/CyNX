@@ -5,7 +5,7 @@ wired control uses the separate Raspberry Pi [CyNX Wired](https://github.com/ser
 
 ## Getting started
 
-Use Cynthia 2.1+ and Python 3.11. Install NXBT build dependencies:
+Use Cynthia 2.3+ and Python 3.11. Install NXBT build dependencies:
 `libdbus-1-dev libglib2.0-dev pkg-config` on Debian/Ubuntu, or
 `dbus glib2 pkgconf` on Arch. Bluetooth also needs BlueZ and
 `hciconfig`, `hcitool`, `sdptool` (Arch: `bluez-deprecated-tools`).
@@ -21,8 +21,9 @@ authentication, put `CYNX_PASSPHRASE` in each application's private `.env`.
 
 ## FAQ
 
-**Which transport does `/connect` use?** It prefers a discovered Pi but retains
-an active Bluetooth connection. `/nxbt connect` and `/cynx connect` are explicit.
+**Which transport does `/switch connect` use?** It prefers a discovered Pi but
+retains an active Bluetooth connection. `/nxbt connect` and `/cynx connect` are
+explicit.
 
 **Is CV required?** No, but CyCV enables scene-aware automation and safe
 CV-assisted actions. Verify the console's starting state before running macros.

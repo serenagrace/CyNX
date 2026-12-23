@@ -61,7 +61,7 @@ def test_controller_commands_and_saved_macros_require_plugin(tmp_path):
             )
             _, errors = await tree.load_commands()
             assert not errors
-            assert tree.get_command("connect") is not None
+            assert tree.get_command("switch").get_command("connect") is not None
             assert tree.get_command("cynx") is not None
             assert Macro._macro_tree["my_macro"] == "A"
         finally:
@@ -130,18 +130,17 @@ def test_controller_and_cv_commands_can_load_together(tmp_path):
             tree = CommandTree(client)
             _, errors = await tree.load_commands()
             assert not errors
-            assert all(
-                tree.get_command(name) is not None
-                for name in (
-                    "connect",
-                    "cynx",
-                    "show",
-                    "set_hunt",
-                    "set_status",
-                    "pokemon",
-                    "ev",
-                )
-            )
+            assert tree.get_command("cynx") is not None
+            assert tree.get_command("show") is not None
+            for group, commands in {
+                "switch": ("connect",),
+                "hunt": ("set",),
+                "status": ("set",),
+                "pokemon": ("info", "ev"),
+            }.items():
+                command_group = tree.get_command(group)
+                assert command_group is not None
+                assert all(command_group.get_command(name) for name in commands)
         finally:
             Macro._macro_tree = original_tree
             await client.close()

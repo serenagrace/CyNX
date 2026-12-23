@@ -17,6 +17,27 @@ from cynx.macros import Input, Macro, load_macros, submit_macro
 from cynx.nxbt import cynx_request
 from cynx.transport import CyNXError
 
+switch_group = app_commands.Group(
+    name="switch",
+    description="Control the Nintendo Switch.",
+    default_permissions=discord.Permissions(administrator=True),
+)
+macro_group = app_commands.Group(name="macro", description="Control macro playback.")
+
+
+def channel_allowed(legacy_name):
+    async def predicate(interaction):
+        if interaction.guild is None or any(
+            interaction.client.perms_check(
+                interaction, perm="allowed_commands", command=name
+            )
+            for name in (interaction.command.qualified_name, legacy_name)
+        ):
+            return True
+        raise app_commands.CheckFailure("This channel command is not allowed here.")
+
+    return app_commands.check(predicate)
+
 
 async def channel_input(client, message):
     """Queue channel input only while the controller is connected."""
@@ -72,19 +93,17 @@ async def disconnect_controller(interaction, backend=None):
     await interaction.followup.send("Disconnected from Nintendo Switch.")
 
 
-@app_commands.command()
+@switch_group.command(name="connect")
 @daemon_running("NXBTDaemon")
 @privileged_only()
-@app_commands.default_permissions(administrator=True)
 async def connect(interaction: discord.Interaction):
     """Connect using CyNX when available, retaining an active Bluetooth controller."""
     await connect_controller(interaction)
 
 
-@app_commands.command()
+@switch_group.command(name="disconnect")
 @daemon_running("NXBTDaemon")
 @nxbt_permission()
-@app_commands.default_permissions(administrator=True)
 async def disconnect(interaction: discord.Interaction):
     """Disconnect the active Nintendo Switch controller."""
     await disconnect_controller(interaction)
@@ -183,10 +202,9 @@ async def cynx_restart_command(interaction: discord.Interaction):
     await cynx_lifecycle(interaction, "restart")
 
 
-@app_commands.command()
+@switch_group.command(name="input")
 @nxbt_permission()
 @daemon_running("NXBTDaemon")
-@app_commands.default_permissions(administrator=True)
 @app_commands.choices(
     action=[
         app_commands.Choice(name="A", value="A"),
@@ -215,7 +233,7 @@ async def switch(interaction: discord.Interaction, action: app_commands.Choice[s
     nxbt_daemon = interaction.client.dman.running_daemons["NXBTDaemon"]
     if not nxbt_daemon.connected:
         await interaction.followup.send(
-            "Not connected to Nintendo Switch. Use /connect to connect."
+            "Not connected to Nintendo Switch. Use /switch connect to connect."
         )
         return
     macro = Macro(Input([getattr(nxbt.Buttons, action.value, None)]))
@@ -227,7 +245,7 @@ async def switch(interaction: discord.Interaction, action: app_commands.Choice[s
 @app_commands.command()
 @daemon_running("NXBTDaemon")
 @app_commands.default_permissions(administrator=True)
-@nonglobal_command()
+@channel_allowed("use_channel_as_input")
 @privileged_only()
 async def use_channel_as_input(interaction: discord.Interaction):
     """Treat messages in the current channel as controller input."""
@@ -256,7 +274,7 @@ async def use_channel_as_input(interaction: discord.Interaction):
 
 @app_commands.command()
 @app_commands.default_permissions(administrator=True)
-@nonglobal_command()
+@channel_allowed("stop_using_channel_as_input")
 @is_owner()
 @privileged_only()
 async def stop_using_channel_as_input(interaction: discord.Interaction):
@@ -266,6 +284,34 @@ async def stop_using_channel_as_input(interaction: discord.Interaction):
     if onmessage_key in OnMessage.units:
         del OnMessage.units[onmessage_key]
     await interaction.followup.send("Stopped accepting channel input.")
+
+
+@switch_group.command(name="channel")
+@app_commands.describe(
+    action="Start or stop accepting controller input in this channel"
+)
+@app_commands.choices(
+    action=[
+        app_commands.Choice(name="start", value="start"),
+        app_commands.Choice(name="stop", value="stop"),
+    ]
+)
+async def channel_command(
+    interaction: discord.Interaction, action: app_commands.Choice[str]
+):
+    """Start or stop accepting controller input in the current channel."""
+    command = (
+        use_channel_as_input if action.value == "start" else stop_using_channel_as_input
+    )
+    if not await command._check_can_run(interaction):
+        raise app_commands.CheckFailure("You cannot use this command.")
+    await command.callback(interaction)
+
+
+channel_command.callback.__legacy_command_name__ = (
+    "use_channel_as_input",
+    "stop_using_channel_as_input",
+)
 
 
 @app_commands.context_menu(name="Define Macro")
@@ -298,7 +344,7 @@ async def queue_macro_context(
     content = message.content
     if not nxbt_daemon.connected:
         await interaction.followup.send(
-            "Not connected to Nintendo Switch. Use /connect to connect."
+            "Not connected to Nintendo Switch. Use /switch connect to connect."
         )
         return
     macro = await submit_macro(interaction.client.dman, content)
@@ -306,17 +352,17 @@ async def queue_macro_context(
     await interaction.followup.send("Macro Queued.")
 
 
-@app_commands.command()
+@macro_group.command(name="queue")
 @nxbt_permission()
 @daemon_running("NXBTDaemon")
-@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
 async def queue_macro(interaction: discord.Interaction, macro: str):
     """Queue a previously defined macro by name."""
     await interaction.response.defer(thinking=False, ephemeral=True)
     nxbt_daemon = interaction.client.dman.running_daemons["NXBTDaemon"]
     if not nxbt_daemon.connected:
         await interaction.followup.send(
-            "Not connected to Nintendo Switch. Use /connect to connect."
+            "Not connected to Nintendo Switch. Use /switch connect to connect."
         )
         return
     macro_str = Macro._macro_tree.get(macro.lower(), None)
@@ -327,7 +373,7 @@ async def queue_macro(interaction: discord.Interaction, macro: str):
     await interaction.followup.send(f"Macro '{macro.lower()}' Queued.")
 
 
-@app_commands.command()
+@macro_group.command(name="get")
 @nxbt_permission()
 async def get_macro(interaction: discord.Interaction, macro: str):
     """Display the stored definition for a named macro."""
@@ -340,9 +386,9 @@ async def get_macro(interaction: discord.Interaction, macro: str):
     await interaction.followup.send(embed=embed)
 
 
-@app_commands.command()
+@macro_group.command(name="pause")
 @nxbt_permission()
-@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
 @daemon_running("NXBTDaemon")
 async def pause(interaction: discord.Interaction):
     """Pause Nintendo Switch macro playback."""
@@ -351,9 +397,9 @@ async def pause(interaction: discord.Interaction):
     await interaction.followup.send("Macro Playback paused.")
 
 
-@app_commands.command()
+@macro_group.command(name="resume")
 @nxbt_permission()
-@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
 @daemon_running("NXBTDaemon")
 async def unpause(interaction: discord.Interaction):
     """Resume Nintendo Switch macro playback."""
@@ -362,9 +408,9 @@ async def unpause(interaction: discord.Interaction):
     await interaction.followup.send("Macro Playback resumed.")
 
 
-@app_commands.command()
+@macro_group.command(name="loop")
 @nxbt_permission()
-@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
 @daemon_running("NXBTDaemon")
 async def loop(interaction: discord.Interaction, value: bool):
     """Enable or disable repeating queued macro playback."""
@@ -375,9 +421,9 @@ async def loop(interaction: discord.Interaction, value: bool):
     await interaction.followup.send("Loop Behavior updated.")
 
 
-@app_commands.command()
+@macro_group.command(name="stop")
 @nxbt_permission()
-@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
 @daemon_running("NXBTDaemon")
 async def stop(interaction: discord.Interaction):
     """Stop macro playback and clear the playback queue."""
@@ -386,9 +432,9 @@ async def stop(interaction: discord.Interaction):
     await interaction.followup.send("Macro Playback stopped, queue cleared.")
 
 
-@app_commands.command()
+@macro_group.command(name="clear")
 @nxbt_permission()
-@app_commands.default_permissions(administrator=True)
+@app_commands.checks.has_permissions(administrator=True)
 @daemon_running("NXBTDaemon")
 async def macro_clear(interaction: discord.Interaction):
     """Clear the daemon's queued macros."""
@@ -415,22 +461,12 @@ async def macro_autocomplete(interaction: discord.Interaction, current: str):
 
 
 _commands = (
-    connect,
-    disconnect,
+    switch_group,
+    macro_group,
     nxbt_group,
     cynx_group,
-    switch,
-    use_channel_as_input,
-    stop_using_channel_as_input,
     define_macro,
-    get_macro,
-    queue_macro,
     queue_macro_context,
-    pause,
-    unpause,
-    stop,
-    loop,
-    macro_clear,
 )
 
 
